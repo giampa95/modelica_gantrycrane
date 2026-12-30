@@ -17,6 +17,75 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
         Icon(coordinateSystem(preserveAspectRatio = true, extent = {{-100, -100}, {100, 100}}), graphics = {Line(points = {{-90, 0}, {-60, 0}, {-45, 20}, {-15, -20}, {15, 20}, {45, -20}, {60, 0}, {90, 0}}, color = {0, 0, 0}, thickness = 0.5), Text(extent = {{-100, -30}, {100, -60}}, textString = "rope", textColor = {0, 0, 0}), Text(extent = {{-150, 140}, {150, 110}}, textString = "%name", textColor = {0, 0, 255})}));
     end mdl_rope;
 
+    model mdl_ropenode "Point mass joining two rope segments (translation only)"
+      outer Modelica.Mechanics.MultiBody.World world;
+      parameter Modelica.Units.SI.Mass m(min = Modelica.Constants.small) "Mass";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a annotation(
+        Placement(transformation(extent = {{-16, -16}, {16, 16}})));
+      Modelica.Units.SI.Position r_0[3](each stateSelect = StateSelect.prefer) "Position, world frame";
+      Modelica.Units.SI.Velocity v_0[3](each stateSelect = StateSelect.prefer) "Velocity, world frame";
+    equation
+      // Line forces do not define an orientation, so the node provides it
+      Connections.root(frame_a.R);
+      frame_a.R = Modelica.Mechanics.MultiBody.Frames.nullRotation();
+      r_0 = frame_a.r_0;
+      v_0 = der(r_0);
+      m*der(v_0) = frame_a.f + m*world.gravityAcceleration(r_0);
+      // No torque equation: the line forces on both sides already set it to zero
+      annotation(
+        Icon(graphics = {Ellipse(extent = {{-50, 50}, {50, -50}}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 100}, {150, 60}}, textString = "%name", textColor = {0, 0, 255})}));
+    end mdl_ropenode;
+
+    model mdl_ropechain "Rope as n damped-spring segments in series, joined by point masses"
+      outer Modelica.Mechanics.MultiBody.World world;
+      parameter Integer n(min = 1) = 1 "Number of rope segments" annotation(Evaluate = true);
+      parameter Modelica.Units.SI.Length L_unstretched(min = 0) "Unstretched length of the whole rope";
+      parameter Modelica.Units.SI.TranslationalSpringConstant c_rope "Axial stiffness of the whole rope";
+      parameter Modelica.Units.SI.TranslationalDampingConstant d_rope "Axial damping of the whole rope";
+      parameter Modelica.Units.SI.Mass m_rope(min = Modelica.Constants.small) = 2 "Rope mass, used only if n > 1";
+      parameter Modelica.Units.SI.Position r_a_start[3] "Initial world position of the upper end";
+      parameter Modelica.Units.SI.Position r_b_start[3] "Initial world position of the lower end";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Upper end" annotation(
+        Placement(transformation(extent = {{-116, -16}, {-84, 16}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "Lower end" annotation(
+        Placement(transformation(extent = {{84, -16}, {116, 16}})));
+      Modelica.Mechanics.MultiBody.Forces.LineForceWithMass line[n](each m = 0, each animateLine = false, each animateMass = false);
+      Models.mdl_rope segment[n](each L_unstretched = L_unstretched/n, each c_rope = n*c_rope, each d_rope = n*d_rope);
+      Models.mdl_ropenode node[n - 1](
+        each m = m_rope/n,
+        r_0(start = {r_a_start + i/n*(r_b_start - r_a_start) for i in 1:n - 1}, each fixed = true),
+        v_0(each start = 0, each fixed = true));
+    protected
+      Modelica.Units.SI.Position p[n + 1, 3] "Segment end points, world frame";
+      Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape view_segment[n](
+        each shapeType = "cylinder",
+        each color = {40, 40, 45},
+        r = p[1:n, :],
+        lengthDirection = {(p[i + 1, :] - p[i, :])/segment[i].s_rel for i in 1:n},
+        each widthDirection = {0, 0, 1},
+        length = segment.s_rel,
+        each width = 0.05,
+        each height = 0.05) if world.enableAnimation;
+    equation
+      p[1, :] = frame_a.r_0;
+      p[n + 1, :] = frame_b.r_0;
+      for i in 1:n - 1 loop
+        p[i + 1, :] = node[i].frame_a.r_0;
+      end for;
+      connect(frame_a, line[1].frame_a);
+      connect(line[n].frame_b, frame_b);
+      for i in 1:n - 1 loop
+        connect(line[i].frame_b, node[i].frame_a);
+        connect(node[i].frame_a, line[i + 1].frame_a);
+      end for;
+      for i in 1:n loop
+        connect(line[i].flange_a, segment[i].flange_a);
+        connect(segment[i].flange_b, line[i].flange_b);
+      end for;
+      annotation(
+        Icon(coordinateSystem(preserveAspectRatio = true, extent = {{-100, -100}, {100, 100}}), graphics = {Line(points = {{-100, 0}, {-80, 0}, {-70, 20}, {-55, -20}, {-45, 0}, {-15, 0}, {-5, 20}, {10, -20}, {20, 0}, {100, 0}}, thickness = 0.5), Ellipse(extent = {{-38, 8}, {-22, -8}}, fillPattern = FillPattern.Solid), Ellipse(extent = {{42, 8}, {58, -8}}, fillPattern = FillPattern.Solid), Text(extent = {{-100, -30}, {100, -60}}, textString = "n = %n"), Text(extent = {{-150, 140}, {150, 110}}, textString = "%name", textColor = {0, 0, 255})}));
+    end mdl_ropechain;
+
     model mdl_pin "Mechanical pin (axis = z of frame_a) with small elastic compliance"
       extends Modelica.Mechanics.MultiBody.Interfaces.PartialTwoFrames;
       parameter Real c_pin(unit = "N/m") = 1e7 "Translational stiffness";
@@ -54,6 +123,9 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
       parameter Modelica.Units.SI.Length L_rope = 3.5 "Unstretched rope length";
       parameter Modelica.Units.SI.TranslationalSpringConstant c_rope = 5e4 "Rope stiffness";
       parameter Modelica.Units.SI.TranslationalDampingConstant d_rope = 1500 "Rope damping";
+      parameter Integer n_rope(min = 1) = 1 "Number of rope segments" annotation(Evaluate = true);
+      parameter Modelica.Units.SI.Mass m_rope = 2 "Rope mass, used only if n_rope > 1";
+      parameter Modelica.Units.SI.Length s_rope_start = L_rope "Initial stretched rope length";
       parameter Modelica.Units.SI.Position x_trolley_start = -2 "Trolley start, measured from mid-span";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_pin_left "Base side of the left foundation pin" annotation(
         Placement(transformation(origin = {-60, -100}, extent = {{-16, -16}, {16, 16}}, rotation = 90), iconTransformation(origin = {-67, -103}, extent = {{-21, -21}, {21, 21}}, rotation = 90)));
@@ -89,17 +161,16 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
         Placement(transformation(origin = {20, 50}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
       Modelica.Mechanics.MultiBody.Parts.FixedTranslation anchor(r = {0, H_anchor - H_beam, 0}, animation = false) annotation(
         Placement(transformation(origin = {10, 20}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
-      Modelica.Mechanics.MultiBody.Forces.LineForceWithMass line_rope(m = 0, animateLine = false, animateMass = false) annotation(
-        Placement(transformation(origin = {50, 20}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
-      Models.mdl_rope rope(L_unstretched = L_rope, c_rope = c_rope, d_rope = d_rope) annotation(
-        Placement(transformation(origin = {50, 50}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
+      Models.mdl_ropechain rope(n = n_rope, L_unstretched = L_rope, c_rope = c_rope, d_rope = d_rope, m_rope = m_rope,
+        r_a_start = r_mount + {x_trolley_start, H_anchor, 0},
+        r_b_start = r_mount + {x_trolley_start, H_anchor - s_rope_start, 0}) annotation(
+        Placement(transformation(origin = {50, 20}, extent = {{-10, -10}, {10, 10}})));
       Additional.view_structure view_beam annotation(
         Placement(transformation(origin = {30, -10}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
       Additional.view_trolley view_cart annotation(
         Placement(transformation(origin = {-10, 60}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
       Modelica.Units.SI.Position r_cable[3] "Rope vector, world frame";
       Modelica.Units.SI.Length s_cable "Stretched rope length";
-      Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape view_cable(shapeType = "cylinder", color = {40, 40, 45}, r = anchor.frame_b.r_0, lengthDirection = r_cable/s_cable, widthDirection = {0, 0, 1}, length = s_cable, width = 0.05, height = 0.05) if world.enableAnimation;
     equation
       r_cable = frame_load.r_0 - anchor.frame_b.r_0;
       s_cable = sqrt(r_cable*r_cable);
@@ -130,14 +201,10 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
         Line(points = {{-20, 20}, {-8, 20}, {-8, 50}, {10, 50}}, color = {95, 95, 95}, thickness = 0.5));
       connect(joint_trolley.frame_b, view_cart.frame_a) annotation(
         Line(points = {{-20, 20}, {-20, 60}}, color = {95, 95, 95}, thickness = 0.5));
-      connect(anchor.frame_b, line_rope.frame_a) annotation(
+      connect(anchor.frame_b, rope.frame_a) annotation(
         Line(points = {{20, 20}, {40, 20}}, color = {95, 95, 95}, thickness = 0.5));
-      connect(line_rope.frame_b, frame_load) annotation(
+      connect(rope.frame_b, frame_load) annotation(
         Line(points = {{60, 20}, {72, 20}, {72, -60}, {100, -60}}, color = {95, 95, 95}, thickness = 0.5));
-      connect(line_rope.flange_a, rope.flange_a) annotation(
-        Line(points = {{44, 30}, {40, 30}, {40, 50}}, color = {0, 127, 0}, thickness = 0.25));
-      connect(rope.flange_b, line_rope.flange_b) annotation(
-        Line(points = {{60, 50}, {64, 50}, {64, 30}, {56, 30}}, color = {0, 127, 0}, thickness = 0.25));
       connect(flange_trolley, joint_trolley.axis) annotation(
         Line(points = {{-58, 54}, {-58, 36}, {-22, 36}, {-22, 26}}, color = {0, 127, 0}));
       connect(flange_support, joint_trolley.support) annotation(
@@ -150,7 +217,7 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
 
     model mdl_container "Container with slings, hung at frame_a (the hook)"
       outer Modelica.Mechanics.MultiBody.World world;
-      parameter Modelica.Units.SI.Mass m = 500 "Mass";
+      parameter Modelica.Units.SI.Mass m = 1000 "Mass";
       parameter Modelica.Units.SI.Position r_start[3] = {0, 2, 0} "Initial hook position, world frame";
       parameter Real d_air(unit = "N.s/m") = 10 "Air drag";
       final parameter Modelica.Units.SI.Length h_cm = 1.05 "Centre of mass below the hook";
@@ -183,11 +250,12 @@ package pkg_gantrycrane "Gantry crane models, 3D views and anti-sway control tes
       parameter Modelica.Units.SI.Position x_start = -2 "Start position from mid-span";
       parameter Modelica.Units.SI.Position x_target = 2 "Target position from mid-span";
       parameter Modelica.Units.SI.Mass m_load = 500 "Container mass";
+      parameter Integer n_rope(min = 1) = 10 "Number of rope segments" annotation(Evaluate = true);
       Modelica.Blocks.Interfaces.RealInput F_drive(unit = "N") "Trolley drive force" annotation(
         Placement(transformation(origin = {-140, 76}, extent = {{-20, -20}, {20, 20}}), iconTransformation(origin = {-110, 0}, extent = {{-10, -10}, {10, 10}})));
       Modelica.Blocks.Interfaces.RealOutput s_trolley(unit = "m") annotation(
         Placement(transformation(origin = {102, 76}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {110, 0}, extent = {{-10, -10}, {10, 10}})));
-      Models.mdl_gantrycrane crane(r_mount = {x_station, 0, 0}, x_trolley_start = x_start) annotation(
+      Models.mdl_gantrycrane crane(r_mount = {x_station, 0, 0}, x_trolley_start = x_start, n_rope = n_rope, s_rope_start = crane.L_rope + m_load*Modelica.Constants.g_n/crane.c_rope) annotation(
         Placement(transformation(origin = {10, 34}, extent = {{-60, -60}, {60, 60}})));
       Models.mdl_container container(m = m_load, r_start = {x_station + x_start, crane.H_anchor - crane.L_rope - m_load*Modelica.Constants.g_n/crane.c_rope, 0}) annotation(
         Placement(transformation(origin = {10, -28}, extent = {{-16, -16}, {16, 16}})));

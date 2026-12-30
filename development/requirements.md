@@ -7,6 +7,7 @@ The project is inspired by [this post](https://lnkd.in/p/d5RxSerG). A picture fr
 ## Requirements
 
 - The rope should be modeled as extensible, meaning that it can stretch, as in real systems.
+- The rope should be modeled as a series of damped springs.
 - The crane can be connected to its foundations using mechanical pins, with one pin per crane foot.
 - For each control algorithm, the test benches must verify:
   - whether the target is reached within a specified time;
@@ -32,4 +33,3 @@ The project is inspired by [this post](https://lnkd.in/p/d5RxSerG). A picture fr
   - A crane model fitted with two of these assemblies can move.
   - In test benches for container movement, the crane feet are fixed to the floor.
 - Two semaphore models: one to indicate that the container has reached its target, and one to indicate that it is not oscillating.
-- The rope should be modeled as a series of damped springs.
